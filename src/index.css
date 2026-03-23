@@ -6,10 +6,32 @@ html,
 body,
 #root {
   height: 100%;
+  overflow: hidden;
 }
 
 body {
   margin: 0;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+
+.maplibregl-ctrl-top-right {
+  top: 8px !important;
+  right: 8px !important;
+}
+
+@media (max-width: 767px) {
+  .maplibregl-ctrl-top-right {
+    top: auto !important;
+    bottom: 16px !important;
+    right: 8px !important;
+  }
+}

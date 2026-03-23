@@ -56,7 +56,7 @@ export const CruisePanel: React.FC<Props> = ({ result, onClose, onSelectionChang
   const totalSpaces = selectedStops.reduce((s, st) => s + st.totalSpaces, 0);
 
   return (
-    <div className="pointer-events-auto flex max-h-[70vh] w-80 flex-col rounded-xl bg-slate-900/95 text-xs text-slate-50 shadow-2xl ring-1 ring-slate-700 backdrop-blur md:max-h-[60vh] md:w-96">
+    <div className="pointer-events-auto flex max-h-[55dvh] w-full flex-col rounded-t-xl bg-slate-900/95 text-xs text-slate-50 shadow-2xl ring-1 ring-slate-700 backdrop-blur md:max-h-[60vh] md:w-96 md:rounded-xl md:rounded-t-xl" style={{ paddingBottom: "var(--sab)" }}>
       {/* Header */}
       <div className="border-b border-slate-700/60 px-4 py-3">
         <div className="flex items-center justify-between">

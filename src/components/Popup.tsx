@@ -24,7 +24,7 @@ export const SegmentPopup: React.FC<Props> = ({ data, onClose }) => {
   const z = ZONE_LABELS[data.zone] || { label: data.zone, cls: "text-slate-300" };
 
   return (
-    <div className="pointer-events-auto w-72 rounded-xl bg-slate-900/95 p-3.5 text-xs text-slate-50 shadow-2xl ring-1 ring-slate-700 backdrop-blur">
+    <div className="pointer-events-auto w-full max-w-sm rounded-xl bg-slate-900/95 p-3.5 text-xs text-slate-50 shadow-2xl ring-1 ring-slate-700 backdrop-blur md:w-72">
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="text-sm font-semibold leading-snug">{data.streetDisplay}</div>
         <button type="button" onClick={onClose} className="shrink-0 text-slate-400 hover:text-slate-200">

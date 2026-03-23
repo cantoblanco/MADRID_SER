@@ -98,10 +98,15 @@ const App: React.FC = () => {
     }
   };
 
+  const showCruise = cruiseResult && cruiseResult.stops.length > 0;
+
   return (
-    <div className="flex h-screen flex-col bg-slate-900 text-slate-50">
-      {/* Header */}
-      <header className="z-20 border-b border-slate-800 bg-slate-900/90 px-3 py-2 backdrop-blur">
+    <div className="flex h-[100dvh] flex-col bg-slate-900 text-slate-50">
+      {/* ── Header ── */}
+      <header
+        className="z-30 shrink-0 border-b border-slate-800 bg-slate-900/90 px-3 py-2 backdrop-blur"
+        style={{ paddingTop: "max(0.5rem, var(--sat))" }}
+      >
         <div className="mx-auto flex max-w-7xl items-center gap-3">
           <h1 className="hidden shrink-0 text-sm font-bold tracking-tight md:block">
             SER Madrid
@@ -112,14 +117,14 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Body */}
+      {/* ── Body: sidebar + map ── */}
       <main className="relative flex min-h-0 flex-1">
         {/* Desktop sidebar */}
         <aside className="hidden w-56 shrink-0 border-r border-slate-800 bg-slate-900/90 p-3 md:block">
           <FiltersPanel filters={filters} onChange={setFilters} />
         </aside>
 
-        {/* Map */}
+        {/* Map container */}
         <div className="relative flex-1">
           <MapView
             ref={mapRef}
@@ -129,23 +134,23 @@ const App: React.FC = () => {
             onPinChange={handlePinChange}
           />
 
-          {/* Mobile filter toggle */}
-          <div className="absolute right-3 top-3 z-10 md:hidden">
+          {/* ── Mobile: Filter toggle (top-left to avoid map nav control) ── */}
+          <div className="absolute left-3 top-3 z-10 md:hidden">
             <button
               type="button"
               onClick={() => setMobileFiltersOpen((v) => !v)}
-              className="rounded-lg bg-slate-900/90 px-3 py-1.5 text-xs font-medium shadow-lg ring-1 ring-slate-700 backdrop-blur"
+              className="rounded-lg bg-slate-900/90 px-3 py-2 text-xs font-medium shadow-lg ring-1 ring-slate-700 backdrop-blur active:bg-slate-800"
             >
               Filtros
             </button>
             {mobileFiltersOpen && (
-              <div className="absolute right-0 top-full mt-1 w-52 rounded-lg bg-slate-900/95 p-3 shadow-xl ring-1 ring-slate-700 backdrop-blur">
+              <div className="absolute left-0 top-full mt-1 w-52 rounded-lg bg-slate-900/95 p-3 shadow-xl ring-1 ring-slate-700 backdrop-blur">
                 <FiltersPanel filters={filters} onChange={setFilters} />
               </div>
             )}
           </div>
 
-          {/* Desktop floating controls */}
+          {/* ── Desktop: floating controls (right side) ── */}
           <div className="absolute bottom-4 right-3 z-10 hidden flex-col gap-2 md:flex">
             <button
               type="button"
@@ -189,7 +194,6 @@ const App: React.FC = () => {
             >
               10 min
             </button>
-
             {activeRadius && radiusCenter && (
               <button
                 type="button"
@@ -203,35 +207,44 @@ const App: React.FC = () => {
             )}
           </div>
 
-          {/* Popup card */}
+          {/* ── Popup card ── */}
           {popup && (
-            <div className="absolute bottom-3 left-3 z-10 md:bottom-4 md:left-auto md:right-20">
+            <div className="absolute bottom-16 left-3 right-3 z-10 md:bottom-4 md:left-auto md:right-20">
               <SegmentPopup data={popup} onClose={() => setPopup(null)} />
             </div>
           )}
 
-          {/* Cruise panel */}
-          {cruiseResult && cruiseResult.stops.length > 0 && (
-            <div className="absolute left-3 top-3 z-20 md:left-auto md:right-20 md:top-4">
-              <CruisePanel result={cruiseResult} onClose={dismissCruise} onSelectionChange={handleCruiseSelectionChange} />
-            </div>
+          {/* ── Cruise panel: desktop = top-right floating, mobile = bottom sheet ── */}
+          {showCruise && (
+            <>
+              {/* Desktop */}
+              <div className="absolute right-20 top-4 z-20 hidden md:block">
+                <CruisePanel result={cruiseResult} onClose={dismissCruise} onSelectionChange={handleCruiseSelectionChange} />
+              </div>
+              {/* Mobile: overlay sheet */}
+              <div className="absolute inset-x-0 bottom-0 z-20 md:hidden">
+                <CruisePanel result={cruiseResult} onClose={dismissCruise} onSelectionChange={handleCruiseSelectionChange} />
+              </div>
+            </>
           )}
         </div>
       </main>
 
-      {/* Mobile bottom bar */}
-      <div className="block md:hidden">
-        <BottomBar
-          onLocate={handleLocate}
-          onPin={handlePin}
-          onRadius={handleRadius}
-          onCruise={handleCruise}
-          activeRadius={activeRadius}
-          hasCenter={!!radiusCenter}
-          hasPin={!!pinPos}
-          cruiseLoading={cruiseLoading}
-        />
-      </div>
+      {/* ── Mobile bottom bar (hidden when cruise panel is open) ── */}
+      {!showCruise && (
+        <div className="shrink-0 md:hidden" style={{ paddingBottom: "var(--sab)" }}>
+          <BottomBar
+            onLocate={handleLocate}
+            onPin={handlePin}
+            onRadius={handleRadius}
+            onCruise={handleCruise}
+            activeRadius={activeRadius}
+            hasCenter={!!radiusCenter}
+            hasPin={!!pinPos}
+            cruiseLoading={cruiseLoading}
+          />
+        </div>
+      )}
     </div>
   );
 };
