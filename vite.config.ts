@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react-swc";
 
 export default defineConfig({
   plugins: [react()],
+  base: "/MADRID_SER/",
   server: {
     port: 5173,
   },
@@ -11,4 +12,3 @@ export default defineConfig({
     sourcemap: true,
   },
 });
-
