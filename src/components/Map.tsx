@@ -421,7 +421,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
       },
     }));
 
-    return <div className="relative h-full w-full"><div ref={containerRef} className="h-full w-full" />{mapError && <div role="status" className="absolute inset-0 flex items-end bg-slate-900 p-4 pt-20"><p className="text-xs leading-relaxed text-amber-200">{mapError}</p></div>}</div>;
+    return <div className="relative h-full w-full"><div ref={containerRef} className="h-full w-full" />{mapError && <div role="status" className="absolute inset-0 flex items-center bg-slate-900 p-3"><p className="text-xs leading-relaxed text-amber-200">{mapError}</p></div>}</div>;
   },
 );
 

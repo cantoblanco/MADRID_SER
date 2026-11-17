@@ -26,6 +26,11 @@ describe("User journeys with a failed WebGL map", () => {
     expect(f.planner.mock.calls.at(-1)?.[0]).toEqual(f.coordinate);
     expect(f.planner.mock.calls.at(-1)?.[2].origin).toBeNull();
   });
+  it("centers paid-parking fallback on destination coordinates, even for manual pins", async () => {
+    render(<App />); await choose();
+    const link = screen.getByRole("link", { name: /Plan B/ }) as HTMLAnchorElement;
+    expect(new URL(link.href).searchParams.get("query")).toContain("40.4168, -3.7038");
+  });
   it("explains GPS denial without losing the chosen destination", async () => {
     render(<App />); await choose(); fireEvent.click(screen.getByRole("button", { name: "Buscar desde mi ubicación" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("Permite el GPS")); expect(screen.getByText(d.label)).toBeTruthy();
