@@ -84,6 +84,69 @@ describe("User journeys with a failed WebGL map", () => {
     await act(async()=>finish({stops:[stop],optimized:true,routeGeoJson:null,drivingTimeMins:1,drivingDistanceKm:1}));
     expect(screen.getByText('Primero, tu destino.')).toBeTruthy();expect(screen.queryByRole('region',{name:'Candidatos de aparcamiento'})).toBeNull();
   });
+  it("starts on-site parking from home without searching an address",async()=>{
+    const here=[-3.7045,40.4172];
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:vi.fn(success=>success({coords:{longitude:here[0],latitude:here[1],accuracy:10,heading:90}}))}});
+    render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Ya estoy aquí: buscar aparcamiento'}));
+    await screen.findByText('Ya has llegado: ahora buscamos sitio');
+    await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[2].origin).toEqual(here));
+    expect(f.planner.mock.calls.at(-1)?.[0]).toEqual(here);expect(f.planner.mock.calls.at(-1)?.[2].excludeNear).toEqual(here);
+    expect(f.search).not.toHaveBeenCalled();expect(JSON.parse(localStorage.getItem('ser-session-v2')!).mode).toBe('onsite');
+    expect(screen.queryByRole('link',{name:'Navegar al destino en una app'})).toBeNull();
+  });
+  it("keeps the already-selected nearby destination for the final walk, not as the driving endpoint",async()=>{
+    const here=[-3.7045,40.4172];
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:vi.fn(success=>success({coords:{longitude:here[0],latitude:here[1],accuracy:10,heading:null}}))}});
+    render(<App/>);await choose();fireEvent.click(screen.getByRole('button',{name:'Ya estoy aquí: buscar aparcamiento'}));
+    await screen.findByText('Ya has llegado: ahora buscamos sitio');
+    await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[2].origin).toEqual(here));
+    expect(f.planner.mock.calls.at(-1)?.[0]).toEqual(d.center);expect(JSON.parse(localStorage.getItem('ser-session-v2')!).destination.id).toBe(d.id);
+    expect(screen.queryByRole('link',{name:'Navegar al destino en una app'})).toBeNull();
+  });
+  it("re-anchors a stale far-away destination when explicitly finding parking here",async()=>{
+    const here=[-3.60,40.48];
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:vi.fn(success=>success({coords:{longitude:here[0],latitude:here[1],accuracy:10,heading:null}}))}});
+    render(<App/>);await choose();fireEvent.click(screen.getByRole('button',{name:'Ya estoy aquí: buscar aparcamiento'}));
+    await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[0]).toEqual(here));
+    expect(screen.getByText(/El destino anterior estaba lejos/)).toBeTruthy();expect(JSON.parse(localStorage.getItem('ser-recent-v2')!)[0].id).toBe(d.id);
+  });
+  it("continues after returning from external navigation using persisted exported IDs and a fresh vehicle position",async()=>{
+    const first=[-3.7045,40.4172],next=[-3.7025,40.4182];let fix=0;
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:vi.fn(success=>{const p=fix++?next:first;success({coords:{longitude:p[0],latitude:p[1],accuracy:10,heading:90}})})}});
+    const batch=Array.from({length:6},(_,i)=>({...stop,id:`visited-${i}`,streetDisplay:`Exported ${i}`}));
+    f.planner.mockResolvedValue({stops:batch,optimized:false,routeGeoJson:null,drivingDistanceKm:null,drivingTimeMins:null});
+    const view=render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Ya estoy aquí: buscar aparcamiento'}));
+    const exportLink=await screen.findByRole('link',{name:'Iniciar crucero de aparcamiento en la app'});
+    document.addEventListener('click',e=>e.preventDefault(),{once:true});fireEvent.click(exportLink);
+    expect(JSON.parse(localStorage.getItem('ser-session-v2')!).lastRoundIds).toEqual(batch.map(s=>s.id));
+    view.unmount();f.planner.mockResolvedValue({stops:batch.map((s,i)=>({...s,id:`new-preview-${i}`})),optimized:false,routeGeoJson:null,drivingDistanceKm:null,drivingTimeMins:null});
+    render(<App/>);await screen.findByRole('link',{name:'Iniciar crucero de aparcamiento en la app'});
+    fireEvent.click(screen.getByRole('button',{name:'Esta ronda está llena: siguiente recorrido'}));
+    await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[2].origin).toEqual(next));
+    expect(f.planner.mock.calls.at(-1)?.[0]).toEqual(first);expect(f.planner.mock.calls.at(-1)?.[2].skipped).toEqual(batch.map(s=>s.id));
+    expect(JSON.parse(localStorage.getItem('ser-session-v2')!).round).toBe(2);
+  });
+  it("on-site parking saves the current car position rather than the first candidate",async()=>{
+    const first=[-3.705,40.417],parked=[-3.7051,40.4171];let fix=0;
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:vi.fn(success=>{const p=fix++?parked:first;success({coords:{longitude:p[0],latitude:p[1],accuracy:10,heading:null}})})}});
+    render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Ya estoy aquí: buscar aparcamiento'}));
+    fireEvent.click(await screen.findByRole('button',{name:'He aparcado aquí'}));
+    await screen.findByText('Coche guardado');expect(JSON.parse(localStorage.getItem('ser-session-v2')!).parked).toEqual(parked);
+    expect(screen.getByRole('link',{name:'Volver andando al centro de búsqueda'})).toBeTruthy();
+  });
+  it("shows home-page location denial and a usable external nearby-parking fallback",async()=>{
+    render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Ya estoy aquí: buscar aparcamiento'}));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent',expect.stringContaining('Activa la ubicación'));
+    expect(screen.getByRole('link',{name:'Si falla la ubicación web: buscar parkings cercanos en Google Maps'}).getAttribute('href')).toContain('query=parking');
+    expect(f.planner).not.toHaveBeenCalled();
+  });
+  it("can cancel a pending on-site location request before any destination is selected",async()=>{
+    let gps:any;Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:vi.fn(success=>{gps=success})}});
+    render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Ya estoy aquí: buscar aparcamiento'}));
+    fireEvent.click(screen.getByRole('button',{name:'Volver a empezar'}));
+    await act(async()=>gps({coords:{longitude:-3.7045,latitude:40.4172,accuracy:10,heading:null}}));
+    expect(screen.getByText('Primero, tu destino.')).toBeTruthy();expect(JSON.parse(localStorage.getItem('ser-session-v2')!).destination).toBeNull();
+  });
   it("explains GPS denial without losing the chosen destination", async () => {
     render(<App />); await choose(); fireEvent.click(screen.getByRole("button", { name: "Buscar desde mi ubicación" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("Permite el GPS")); expect(screen.getByText(d.label)).toBeTruthy();

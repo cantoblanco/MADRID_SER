@@ -26,6 +26,16 @@ describe("Complete 5–8 point cruise contract",()=>{
   const r=await generateCruiseRoute(dest,10,{origin:[-3.707,40.417],filters:{blue:true,green:false,other:false},stopCount:6,budgetMinutes:1});
   expect(r.stops).toHaveLength(6);expect(r.budgetExceeded).toBe(true);
  });
+ it("does not export the point already under the car as the first parking stop",async()=>{
+  const here=points[4].geometry.coordinates as [number,number];
+  const r=await generateCruiseRoute(here,10,{origin:here,filters:{blue:true,green:false,other:false},stopCount:6});
+  expect(r.optimized).toBe(true);expect(r.stops.length).toBeGreaterThanOrEqual(5);expect(r.stops.some(s=>s.centroid[0]===here[0]&&s.centroid[1]===here[1])).toBe(false);
+ });
+ it("also excludes current-position points from the quick preview before optimization finishes",async()=>{
+  const here=points[4].geometry.coordinates as [number,number];
+  const r=await generateCruiseRoute(here,10,{excludeNear:here,filters:{blue:true,green:false,other:false},stopCount:6});
+  expect(r.stops).toHaveLength(6);expect(r.stops.some(s=>s.centroid[0]===here[0]&&s.centroid[1]===here[1])).toBe(false);expect(fetch).not.toHaveBeenCalled();
+ });
  it("explicitly reports sparse areas instead of exporting an invented five-stop route",async()=>{
   f.data={serPoints:points.slice(0,3)};const r=await generateCruiseRoute(dest,10,{origin:[-3.707,40.417],filters:{blue:true,green:false,other:false}});
   expect(r.optimized).toBe(false);expect(r.sufficient).toBe(false);expect(r.stops).toHaveLength(3);

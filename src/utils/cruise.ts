@@ -58,12 +58,14 @@ export function repeatedRoadRatio(coordinates: number[][]): number {
   return total ? repeated / total : 0;
 }
 export async function generateCruiseRoute(destination: [number, number], radiusMinutes: 5 | 10, options: {
-  origin?: [number, number] | null; heading?: number | null; filters: ParkingFilters; skipped?: string[]; budgetMinutes?: number; stopCount?: number; signal?: AbortSignal;
+  origin?: [number, number] | null; heading?: number | null; filters: ParkingFilters; skipped?: string[]; budgetMinutes?: number; stopCount?: number; excludeNear?: [number, number] | null; signal?: AbortSignal;
 }): Promise<CruiseResult> {
   const count = Math.max(5, Math.min(8, Math.round(options.stopCount || 6)));
   const available = collectCandidates(await loadData(), destination, radiusMinutes === 5 ? 400 : 800, options.filters, options.skipped);
   // Keep a geographically diverse pool, preserving real points and zone filters.
-  const candidates = available.filter((s, i, all) => !all.slice(0, i).some((a) => haversineMeters(a.centroid, s.centroid) < 45)).slice(0, 14);
+  const departure = options.origin || options.excludeNear;
+  const ahead = departure ? available.filter((s) => haversineMeters(departure, s.centroid) >= 60) : available;
+  const candidates = ahead.filter((s, i, all) => !all.slice(0, i).some((a) => haversineMeters(a.centroid, s.centroid) < 45)).slice(0, 14);
   const base: CruiseResult = { stops: candidates.slice(0, count), requestedStops: count, sufficient: candidates.length >= count,
     routeGeoJson: null, drivingDistanceKm: null, drivingTimeMins: null, optimized: false };
   if (!candidates.length) return { ...base, message: "No quedan candidatos con estos filtros. Amplía a 800 m o cambia de zona; puedes buscar un parking de pago." };
@@ -74,7 +76,7 @@ export async function generateCruiseRoute(destination: [number, number], radiusM
     const matrix = await osrm(`table/v1/driving/${coords.map((c) => c.join(",")).join(";")}?annotations=duration${bearing}`, options.signal);
     const source = matrix.sources?.[0]?.location;
     if (source && haversineMeters(source, options.origin) > 100) return { ...base, sufficient: false, message: "La salida está lejos de una vía de conducción. Usa tu posición real en la calle o ajusta el punto de salida." };
-    const valid = candidates.map((s, i) => ({ s, i })).filter(({ s, i }) => matrix.destinations?.[i + 1]?.location && haversineMeters(s.centroid, matrix.destinations[i + 1].location) <= 45 && matrix.durations[0]?.[i + 1] != null);
+    const valid = candidates.map((s, i) => ({ s, i })).filter(({ s, i }) => matrix.destinations?.[i + 1]?.location && haversineMeters(s.centroid, matrix.destinations[i + 1].location) <= 45 && matrix.durations[0]?.[i + 1] != null && haversineMeters(matrix.sources?.[0]?.location || options.origin!, matrix.destinations[i + 1].location) >= 40);
     const pool = valid.map((v) => v.s), indices = [0, ...valid.map((v) => v.i + 1)];
     const times = indices.map((i) => indices.map((j) => matrix.durations[i]?.[j] ?? null));
     if (pool.length < 5) return { ...base, stops: pool, sufficient: false, message: "Menos de cinco puntos verificables. Amplía el radio o cambia los filtros antes de iniciar el crucero." };

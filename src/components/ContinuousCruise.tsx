@@ -12,7 +12,7 @@ export function instructionText(i: CruiseInstruction, t: (s: string) => string) 
     ({ left: t("Gira a la izquierda"), right: t("Gira a la derecha"), "slight left": t("Mantente a la izquierda"), "slight right": t("Mantente a la derecha"), "sharp left": t("Gira cerrado a la izquierda"), "sharp right": t("Gira cerrado a la derecha"), uturn: t("Cambio de sentido"), straight: t("Sigue recto") } as Record<string, string>)[turn] || t("Continúa");
   return i.name ? `${action} · ${i.name}` : action;
 }
-export const ContinuousCruise: React.FC<{ stopToken?: number; result: CruiseResult; onPosition?: (p: [number, number]) => void; onActive: (active: boolean) => void }> = ({ result, onPosition, onActive, stopToken }) => {
+export const ContinuousCruise: React.FC<{ onExternalNavigate?: () => void; stopToken?: number; result: CruiseResult; onPosition?: (p: [number, number]) => void; onActive: (active: boolean) => void }> = ({ result, onPosition, onActive, stopToken, onExternalNavigate }) => {
   const { t, language } = useLanguage();
   const [active, setActive] = useState(false), [message, setMessage] = useState(""), [progress, setProgress] = useState(0);
   const [indexStep, setIndexStep] = useState(0), [muted, setMuted] = useState(false);
@@ -68,7 +68,7 @@ export const ContinuousCruise: React.FC<{ stopToken?: number; result: CruiseResu
   return <section className="rounded-xl border border-emerald-600 bg-emerald-950/30 p-4" aria-label={t("Crucero continuo")}>
     <h3 className="font-bold">{t("Crucero continuo")}</h3>
     {!active ? <>
-      {result.stops.length > 0 && <a className="action-primary mt-3 w-full" onClick={stop} href={buildGoogleMapsUrl(result.stops)}>{t("Navegación por voz en una app externa")}</a>}
+      {result.stops.length > 0 && <a className="action-primary mt-3 w-full" onClick={() => { stop(); onExternalNavigate?.(); }} href={buildGoogleMapsUrl(result.stops)}>{t("Navegación por voz en una app externa")}</a>}
       <button className="action-secondary mt-2 w-full" onClick={start}>{t("Probar voz dentro de esta web")}</button>
       <p className="mt-2 text-xs text-slate-400">{t("La navegación principal se abre en Google Maps. La voz web es opcional y no bloquea la salida a la app.")}</p>
     </> : <>
