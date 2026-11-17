@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup, act } from "@testing-library/react";
 const f = vi.hoisted(() => ({ planner: vi.fn(), search: vi.fn(), coordinate: [-3.7038, 40.4168] as [number, number] }));
 vi.mock("maplibre-gl", () => ({ default: { Map: class { constructor() { throw new Error("WebGL unavailable"); } } } }));
 vi.mock("../src/utils/search", () => ({
@@ -39,6 +39,50 @@ describe("User journeys with a failed WebGL map", () => {
     await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[2].origin).toEqual([-3.69,40.424]));
     fireEvent.change(screen.getByRole("combobox",{name:"每次巡航经过点数"}),{target:{value:"5"}});
     await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[2].stopCount).toBe(5));
+  });
+  it("cancels destination, clears search and persistence, and does not restore it after remount", async () => {
+    const view=render(<App/>); await choose();
+    fireEvent.click(screen.getByRole("button",{name:"Cancelar destino"}));
+    expect(screen.getByText("Primero, tu destino.")).toBeTruthy();
+    expect((screen.getByRole("combobox",{name:"Buscar destino"}) as HTMLInputElement).value).toBe("");
+    expect(JSON.parse(localStorage.getItem("ser-session-v2")!).destination).toBeNull();
+    view.unmount();render(<App/>);expect(screen.getByText("Primero, tu destino.")).toBeTruthy();expect(screen.queryByRole('heading',{name:d.label})).toBeNull();
+  });
+  it("restarts finding parking without removing destination or favorites", async () => {
+    render(<App/>);await choose();fireEvent.click(screen.getByRole("button",{name:"Guardar favorito"}));
+    fireEvent.click(screen.getByRole("button",{name:"Sin sitio · saltar"}));
+    await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[2].skipped).toEqual(["stop1"]));
+    fireEvent.click(screen.getByRole("button",{name:"Reiniciar búsqueda aquí"}));
+    await screen.findByText("Calle Goya, 23");
+    const saved=JSON.parse(localStorage.getItem("ser-session-v2")!);expect(saved.destination.id).toBe(d.id);expect(saved.skipped).toEqual([]);expect(saved.startedAt).toBeNull();expect(saved.parked).toBeNull();expect(screen.getByRole('button',{name:'Quitar de favoritos'})).toBeTruthy();
+  });
+  it("keeps external navigation available without GPS even for an expired session", async () => {
+    localStorage.setItem("ser-session-v2",JSON.stringify({destination:d,skipped:[],startedAt:Date.now()-3600000,parked:null,savedAt:Date.now()}));
+    render(<App/>);await screen.findByText("Calle Goya, 23");
+    expect(screen.getByRole("link",{name:"Abrir todos los puntos en Google Maps"}).getAttribute('href')).toContain('google.com');
+    expect(screen.getByRole('link',{name:'Navegación por voz en una app externa'}).getAttribute('href')).toContain('google.com');
+    expect((screen.getByRole('button',{name:'Buscar desde mi ubicación'}) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button',{name:'Volver a empezar'}));expect(screen.getByText('Primero, tu destino.')).toBeTruthy();
+  });
+  it("does not revive a canceled destination from late GPS callbacks", async () => {
+    let gps:any;
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:vi.fn(success=>{gps=success})}});
+    render(<App/>);await choose();fireEvent.click(screen.getByRole('button',{name:'Buscar desde mi ubicación'}));
+    fireEvent.click(screen.getByRole('button',{name:'Cancelar destino'}));
+    await act(async()=>gps({coords:{longitude:-3.71,latitude:40.42,accuracy:10,heading:null}}));
+    expect(screen.getByText('Primero, tu destino.')).toBeTruthy();expect(JSON.parse(localStorage.getItem('ser-session-v2')!).destination).toBeNull();
+  });
+  it("keeps app links during slow optimization and ignores its result after cancellation",async()=>{
+    let finish:any;
+    f.planner.mockImplementation(async(_d,_r,options)=>options.origin?await new Promise(resolve=>{finish=resolve}):({stops:[stop],optimized:false,routeGeoJson:null,drivingTimeMins:null,drivingDistanceKm:null}));
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:vi.fn(success=>success({coords:{longitude:-3.71,latitude:40.42,accuracy:10,heading:null}}))}});
+    render(<App/>);await choose();fireEvent.click(screen.getByRole('button',{name:'Buscar desde mi ubicación'}));
+    await waitFor(()=>expect(finish).toBeTypeOf('function'));
+    expect(screen.getByRole('link',{name:'Abrir todos los puntos en Google Maps'}).getAttribute('href')).toContain('google.com');
+    expect(screen.getByRole('link',{name:'Navegación por voz en una app externa'}).getAttribute('href')).toContain('google.com');
+    fireEvent.click(screen.getByRole('button',{name:'Cancelar destino'}));
+    await act(async()=>finish({stops:[stop],optimized:true,routeGeoJson:null,drivingTimeMins:1,drivingDistanceKm:1}));
+    expect(screen.getByText('Primero, tu destino.')).toBeTruthy();expect(screen.queryByRole('region',{name:'Candidatos de aparcamiento'})).toBeNull();
   });
   it("explains GPS denial without losing the chosen destination", async () => {
     render(<App />); await choose(); fireEvent.click(screen.getByRole("button", { name: "Buscar desde mi ubicación" }));

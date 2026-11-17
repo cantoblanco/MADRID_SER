@@ -20,14 +20,14 @@ const fix=(coord:number[],accuracy=10)=>act(()=>receive({coords:{longitude:coord
 describe("Continuous cruise without per-stop taps",()=>{
  it("keeps one GPS watch through five intermediate points and stops only at route end",()=>{
   const active=vi.fn();render(<LanguageProvider><ContinuousCruise result={result} onActive={active}/></LanguageProvider>);
-  fireEvent.click(screen.getByRole("button",{name:"一键开始连续语音巡航"}));
+  fireEvent.click(screen.getByRole("button",{name:"尝试网页内语音（可选）"}));
   for(const c of coords.slice(0,-1))fix(c);
   expect(clearWatch).not.toHaveBeenCalled();expect(navigator.geolocation.watchPosition).toHaveBeenCalledTimes(1);
   fix(coords.at(-1)!);expect(clearWatch).toHaveBeenCalledWith(42);expect(active).toHaveBeenLastCalledWith(false);
   expect(speak.mock.calls[0][0].lang).toBe("zh-CN");
  });
  it("does not advance on inaccurate GPS or give turns when off-route",()=>{
-  render(<LanguageProvider><ContinuousCruise result={result} onActive={()=>{}}/></LanguageProvider>);fireEvent.click(screen.getByRole("button",{name:"一键开始连续语音巡航"}));
+  render(<LanguageProvider><ContinuousCruise result={result} onActive={()=>{}}/></LanguageProvider>);fireEvent.click(screen.getByRole("button",{name:"尝试网页内语音（可选）"}));
   fix(coords[2],500);expect(screen.getByText(/GPS 精度不足/)).toBeTruthy();
   fix([-3.68,40.44]);expect(screen.getByText(/已偏离路线/)).toBeTruthy();expect(clearWatch).not.toHaveBeenCalled();
  });
@@ -37,7 +37,7 @@ describe("Continuous cruise without per-stop taps",()=>{
   expect(instructionText({...instructions[1],type:"exit roundabout"},t)).toContain("Sal de la rotonda");
  });
  it("releases GPS when the component is removed or user ends cruise",()=>{
-  const view=render(<LanguageProvider><ContinuousCruise result={result} onActive={()=>{}}/></LanguageProvider>);fireEvent.click(screen.getByRole("button",{name:"一键开始连续语音巡航"}));view.unmount();expect(clearWatch).toHaveBeenCalledWith(42);
+  const view=render(<LanguageProvider><ContinuousCruise result={result} onActive={()=>{}}/></LanguageProvider>);fireEvent.click(screen.getByRole("button",{name:"尝试网页内语音（可选）"}));view.unmount();expect(clearWatch).toHaveBeenCalledWith(42);
  });
  it("progress is monotonic near a crossing and does not jump a later loop",()=>{
   const index=routeIndex([[-3.7,40.42],[-3.69,40.42],[-3.69,40.43],[-3.7,40.43],[-3.7,40.42]],[]);

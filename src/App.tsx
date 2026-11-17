@@ -23,6 +23,8 @@ const ParkingApp: React.FC = () => {
   const [cruisingActive, setCruisingActive] = useState(false);
   const [liveVehicle, setLiveVehicle] = useState<[number, number] | null>(null);
   const [stopCount, setStopCount] = useState(6);
+  const [searchEpoch, setSearchEpoch] = useState(0);
+  const planAbort = useRef<AbortController | null>(null);
   const mapRef = useRef<MapViewHandle>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapUnavailable, setMapUnavailable] = useState(false);
@@ -50,6 +52,16 @@ const ParkingApp: React.FC = () => {
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 15000); return () => clearInterval(timer); }, []);
   const elapsed = startedAt ? Math.max(0, Math.floor((clock - startedAt) / 60000)) : 0;
   const exhausted = !cruisingActive && !!startedAt && elapsed >= budget;
+  const resetTrip = (clearDestination: boolean) => {
+    ++geoVersion.current; planAbort.current?.abort();
+    setCruisingActive(false); setResult(null); setLoading(false); setLocating(false);
+    setOrigin(null); setOriginMode(null); setLiveVehicle(null); setHeading(null);
+    setError(""); setPopup(null); setPicking(null); setManualCoords(""); setClock(Date.now());
+    mapRef.current?.cancelPinMode(); mapRef.current?.clearOverlays();
+    if (clearDestination) { mapRef.current?.removePin(); setSearchEpoch((n) => n + 1); }
+    setSession((s) => ({ destination: clearDestination ? null : s.destination, skipped: [], startedAt: null, parked: null, savedAt: Date.now() }));
+    setRevision((n) => n + 1);
+  };
   const chooseDestination = (d: SearchResult) => {
     if (cruisingActive) { setError(t("Termina el crucero antes de cambiar el plan.")); return; }
     setLiveVehicle(null);
@@ -61,14 +73,23 @@ const ParkingApp: React.FC = () => {
     if (destination) { mapRef.current?.flyToSearchResult(destination); mapRef.current?.showWalkingRadius(destination.center, radius); }
   }, [destination, radius, mapReady]);
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = new AbortController(); planAbort.current = controller;
     if (cruisingActive) return () => controller.abort();
     setResult(null); mapRef.current?.clearCruiseRoute();
-    if (!destination || parked || exhausted) { setLoading(false); return () => controller.abort(); }
+    if (!destination || parked) { setLoading(false); return () => controller.abort(); }
     setLoading(true); setError("");
-    generateCruiseRoute(destination.center, radius, { origin, heading, filters, skipped, stopCount, budgetMinutes: startedAt ? Math.max(1, budget - elapsed) : budget, signal: controller.signal })
-      .then((r) => { if (!controller.signal.aborted) { setResult(r); } })
-      .catch(() => { if (!controller.signal.aborted) setError(t("No se pudieron cargar los datos. Revisa tu conexión y pulsa Reintentar.")); })
+    const options = { origin, heading, filters, skipped, stopCount, budgetMinutes: startedAt ? Math.max(1, budget - elapsed) : budget, signal: controller.signal };
+    const run = async () => {
+      // Navigation handoff must remain available while GPS / full-road optimization is pending.
+      const preview = await generateCruiseRoute(destination.center, radius, { ...options, origin: null });
+      if (controller.signal.aborted) return;
+      setResult(preview);
+      if (origin) {
+        const planned = await generateCruiseRoute(destination.center, radius, options);
+        if (!controller.signal.aborted) setResult(planned);
+      }
+    };
+    run().catch(() => { if (!controller.signal.aborted) setError(t("No se pudieron cargar los datos. Revisa tu conexión y pulsa Reintentar.")); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
     // Elapsed is sampled on each new plan, not used to recalculate every minute while driving.
@@ -85,7 +106,7 @@ const ParkingApp: React.FC = () => {
       const pos: [number, number] = [p.coords.longitude, p.coords.latitude];
       if (p.coords.accuracy > 150) { setError(t("GPS poco preciso. Reintenta al aire libre o marca una salida manual.")); return; }
       setOrigin(pos); setLiveVehicle(pos); setOriginMode("gps"); setHeading(p.coords.heading);
-      if (start) setSession((s) => ({ ...s, startedAt: s.startedAt || Date.now(), parked: null }));
+      if (start) setSession((s) => ({ ...s, startedAt: exhausted ? Date.now() : s.startedAt || Date.now(), parked: null }));
       setClock(Date.now());
     }, () => { if (requestId === geoVersion.current) { setLocating(false); setError(t("No pudimos obtener tu ubicación. Permite el GPS o indica una salida manual; puedes seguir planificando sin localizarte.")); } }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 3000 });
   };
@@ -121,8 +142,12 @@ const ParkingApp: React.FC = () => {
   const star = !!destination && favorites.some((f) => f.id === destination.id);
   return <div className="flex h-[100dvh] flex-col bg-slate-950 text-slate-100">
     <header className="z-30 shrink-0 border-b border-slate-800 bg-slate-950 px-3 pb-3 pt-3" style={{ paddingTop: "max(0.75rem, var(--sat))" }}>
-      <div className="mx-auto max-w-5xl"><div className="mb-2 flex items-center justify-between"><h1 className="min-w-0 text-sm font-bold">SER Madrid <span className="font-normal text-slate-400">{t("· aparca cerca de tu destino")}</span></h1><div className="flex shrink-0 items-center gap-2"><span className="text-[10px] text-emerald-400">{t("v0.3 · prueba")}</span><button aria-label="切换语言 / Cambiar idioma" className="action-secondary" onClick={() => setLanguage(language === "zh" ? "es" : "zh")}>{language === "zh" ? "Español" : "中文"}</button></div></div><SearchBar onSelect={chooseDestination} disabled={cruisingActive} /></div>
+      <div className="mx-auto max-w-5xl"><div className="mb-2 flex items-center justify-between"><h1 className="min-w-0 text-sm font-bold">SER Madrid <span className="font-normal text-slate-400">{t("· aparca cerca de tu destino")}</span></h1><div className="flex shrink-0 items-center gap-2"><span className="text-[10px] text-emerald-400">{t("v0.3.1 · prueba")}</span><button aria-label="切换语言 / Cambiar idioma" className="action-secondary" onClick={() => setLanguage(language === "zh" ? "es" : "zh")}>{language === "zh" ? "Español" : "中文"}</button></div></div><SearchBar key={searchEpoch} onSelect={chooseDestination} disabled={cruisingActive} /></div>
     </header>
+    {destination && <div className="flex shrink-0 flex-wrap justify-center gap-2 border-b border-slate-800 px-3 py-2">
+      <button className={button} onClick={() => resetTrip(true)}>{t("Volver a empezar")}</button>
+      <a className={button} href={`https://www.google.com/maps/dir/?${new URLSearchParams({ api: "1", destination: `${destination.center[1]},${destination.center[0]}`, travelmode: "driving", dir_action: "navigate" })}`}>{t("Navegar al destino en una app")}</a>
+    </div>}
     <main className={`flex min-h-0 flex-1 flex-col ${mapUnavailable ? "" : "md:flex-row"}`}>
       <div className={mapUnavailable ? "relative h-[84px] shrink-0" : "relative h-[28dvh] min-h-[120px] shrink-0 md:order-2 md:h-auto md:flex-1"}>
         <MapView ref={mapRef} filters={filters} onSelectSegment={setPopup} onLocationChange={setOrigin} onPinChange={handlePinChange} vehiclePosition={liveVehicle || origin} destination={destination} onReady={() => setMapReady(true)} onUnavailable={() => setMapUnavailable(true)} />
@@ -140,6 +165,7 @@ const ParkingApp: React.FC = () => {
               <div className="flex items-start justify-between gap-2"><div><p className="text-[11px] uppercase tracking-wide text-emerald-400">{t("Destino · no es tu posición")}</p><h2 className="mt-1 font-semibold">{t(destination.label)}</h2></div>
                 <button aria-label={star ? t("Quitar de favoritos") : t("Guardar favorito")} className={button} onClick={() => setFavorites((old) => { const list = star ? old.filter((f) => f.id !== destination.id) : [destination, ...old].slice(0, 6); writeStored("ser-favorites-v2", list); return list; })}>{star ? "★" : "☆"}</button></div>
               <p className="mt-1 text-xs text-slate-400">{t(destination.sublabel)}</p>
+              <div className="mt-3 flex flex-wrap gap-2"><button className={button} onClick={() => resetTrip(true)}>{t("Cancelar destino")}</button><button className={button} onClick={() => resetTrip(false)}>{t("Reiniciar búsqueda aquí")}</button></div>
               {destination.precision === "street" && <p className="mt-2 text-xs text-amber-300">{t("Es una calle completa, no un portal confirmado. Añade el número o ajusta el punto en el mapa.")}</p>}
               <div className="mt-3 flex gap-2">{([5, 10] as const).map((r) => <button key={r} disabled={cruisingActive} className={radius === r ? "action-primary" : button} onClick={() => setRadius(r)}>{r === 5 ? t("400 m") : t("800 m")}</button>)}</div>
               <p className="mt-2 text-[11px] text-slate-500">{t("Radio en línea recta; no garantiza un tiempo de paseo.")}</p>
@@ -152,7 +178,7 @@ const ParkingApp: React.FC = () => {
               <label className="block text-xs text-slate-300">{t("Salida manual (latitud, longitud)")}<input aria-label={t("Coordenadas de salida")} className="mt-2 block w-full rounded bg-slate-800 p-3" value={manualCoords} onChange={(e) => setManualCoords(e.target.value)} placeholder="40.4168, -3.7038" /></label><button className={button} onClick={manualOrigin}>{t("Usar salida manual")}</button>
             </fieldset></details>
             {!parked && <section className="space-y-2">
-              <button disabled={locating || exhausted || cruisingActive} className="action-primary w-full" onClick={() => locate(true)}>{locating ? t("Obteniendo ubicación…") : originMode === "gps" ? t("Actualizar mi posición y recorrido") : t("Buscar desde mi ubicación")}</button>
+              <button disabled={locating || cruisingActive} className="action-primary w-full" onClick={() => locate(true)}>{locating ? t("Obteniendo ubicación…") : originMode === "gps" ? t("Actualizar mi posición y recorrido") : t("Buscar desde mi ubicación")}</button>
               {origin && <p className="text-xs text-slate-400">{t("Salida ")}{originMode === "manual" ? t("manual") : "GPS"}: {origin[1].toFixed(5)}, {origin[0].toFixed(5)} · {heading == null ? t("sin rumbo confirmado") : t("rumbo GPS")}. <button disabled={cruisingActive} className="underline" onClick={() => { ++geoVersion.current; setLocating(false); setOrigin(null); setOriginMode(null); setHeading(null); }}>{t("Solo planificar")}</button></p>}
               {originMode === "manual" && !startedAt && <button className={button} onClick={() => setSession((s) => ({ ...s, startedAt: Date.now() }))}>{t("Empezar búsqueda con salida manual")}</button>}
               {startedAt && <p className="text-xs text-amber-200">{elapsed} / {budget}{t(" min de presupuesto · ")}{skipped.length}{t(" puntos descartados.")}</p>}
@@ -160,7 +186,7 @@ const ParkingApp: React.FC = () => {
             </section>}
             {error && <p role="alert" className="rounded-lg border border-amber-800 p-3 text-sm text-amber-200">{t(error)} <button className="underline" onClick={() => setRevision((r) => r + 1)}>{t("Reintentar")}</button></p>}
             {loading && !result && <p role="status" className="text-sm text-slate-400">{t("Calculando candidatos…")}</p>}
-            {result && !parked && !exhausted && <CruisePanel result={result} origin={origin} loading={loading || locating} onSkip={skip} onPark={park} active={cruisingActive} onCruiseActive={setCruisingActive} onVehiclePosition={setLiveVehicle} />}
+            {result && !parked && <CruisePanel result={result} origin={origin} loading={loading || locating} onSkip={skip} onPark={park} active={cruisingActive} onCruiseActive={setCruisingActive} onVehiclePosition={setLiveVehicle} />}
             {skipped.length > 0 && <button className={button} disabled={cruisingActive} onClick={() => setSession((s) => ({ ...s, skipped: [] }))}>{t("Restablecer puntos descartados")}</button>}
             {parked && <section className="rounded-xl border border-emerald-700 bg-emerald-950/30 p-4"><h2 className="font-bold">{t("Coche guardado")}</h2><p className="mt-1 text-xs text-slate-300">{parked[1].toFixed(5)}, {parked[0].toFixed(5)}{t(" · punto aproximado")}</p><div className="mt-3 flex flex-wrap gap-2"><a className="action-primary" target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps/dir/?${new URLSearchParams({ api: "1", origin: `${parked[1]},${parked[0]}`, destination: `${destination.center[1]},${destination.center[0]}`, travelmode: "walking" })}`}>{t("Ir andando al destino")}</a><a className={button} target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${parked[1]},${parked[0]}`}>{t("Ver mi coche")}</a><button className={button} onClick={() => {
                   const requestId = ++geoVersion.current;

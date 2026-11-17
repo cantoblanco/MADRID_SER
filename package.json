@@ -1,6 +1,6 @@
 {
   "name": "ser-madrid-parking-map",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "scripts": {
     "dev": "vite",

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { CruiseResult, CruiseInstruction } from "../utils/cruise";
+import { buildGoogleMapsUrl, type CruiseResult, type CruiseInstruction } from "../utils/cruise";
 import { routeIndex, locateOnRoute } from "../utils/cruiseProgress";
 import { useLanguage } from "../i18n";
 
@@ -12,7 +12,7 @@ export function instructionText(i: CruiseInstruction, t: (s: string) => string) 
     ({ left: t("Gira a la izquierda"), right: t("Gira a la derecha"), "slight left": t("Mantente a la izquierda"), "slight right": t("Mantente a la derecha"), "sharp left": t("Gira cerrado a la izquierda"), "sharp right": t("Gira cerrado a la derecha"), uturn: t("Cambio de sentido"), straight: t("Sigue recto") } as Record<string, string>)[turn] || t("Continúa");
   return i.name ? `${action} · ${i.name}` : action;
 }
-export const ContinuousCruise: React.FC<{ result: CruiseResult; onPosition?: (p: [number, number]) => void; onActive: (active: boolean) => void }> = ({ result, onPosition, onActive }) => {
+export const ContinuousCruise: React.FC<{ stopToken?: number; result: CruiseResult; onPosition?: (p: [number, number]) => void; onActive: (active: boolean) => void }> = ({ result, onPosition, onActive, stopToken }) => {
   const { t, language } = useLanguage();
   const [active, setActive] = useState(false), [message, setMessage] = useState(""), [progress, setProgress] = useState(0);
   const [indexStep, setIndexStep] = useState(0), [muted, setMuted] = useState(false);
@@ -21,6 +21,7 @@ export const ContinuousCruise: React.FC<{ result: CruiseResult; onPosition?: (p:
   const onPositionRef = useRef(onPosition); onPositionRef.current = onPosition;
   const index = useMemo(() => routeIndex(result.routeGeoJson?.geometry.coordinates || [], result.instructions || []), [result]);
   const stop = () => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); watch.current = null; setActive(false); onActive(false); window.speechSynthesis?.cancel(); };
+  useEffect(() => { if (stopToken) stop(); }, [stopToken]);
   const speak = (text: string) => {
     if (speechRef.current.muted || !window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") return;
     window.speechSynthesis.cancel(); const utterance = new SpeechSynthesisUtterance(text); utterance.lang = speechRef.current.language === "zh" ? "zh-CN" : "es-ES"; window.speechSynthesis.speak(utterance);
@@ -35,6 +36,7 @@ export const ContinuousCruise: React.FC<{ result: CruiseResult; onPosition?: (p:
   }, [active]);
   useEffect(() => () => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); window.speechSynthesis?.cancel(); }, []);
   const start = () => {
+    if (!result.optimized || !index.steps.length || !index.total) { setMessage("Elige la navegación por voz de la app externa: la ruta web todavía no está verificada."); return; }
     if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") { setMessage("Este navegador no ofrece voz. Usa Google Maps para recibir indicaciones habladas."); return; }
     if (!navigator.geolocation) { setMessage("GPS no disponible. No se puede iniciar el crucero continuo."); return; }
     if (!index.steps.length || !index.total) { setMessage("No hay instrucciones verificadas para este recorrido."); return; }
@@ -65,7 +67,11 @@ export const ContinuousCruise: React.FC<{ result: CruiseResult; onPosition?: (p:
   const current = index.steps[indexStep];
   return <section className="rounded-xl border border-emerald-600 bg-emerald-950/30 p-4" aria-label={t("Crucero continuo")}>
     <h3 className="font-bold">{t("Crucero continuo")}</h3>
-    {!active ? <button className="action-primary mt-3 w-full" disabled={!result.optimized || result.stops.length < 5 || result.budgetExceeded} onClick={start}>{t("Iniciar crucero con voz")}</button> : <>
+    {!active ? <>
+      {result.stops.length > 0 && <a className="action-primary mt-3 w-full" onClick={stop} href={buildGoogleMapsUrl(result.stops)}>{t("Navegación por voz en una app externa")}</a>}
+      <button className="action-secondary mt-2 w-full" onClick={start}>{t("Probar voz dentro de esta web")}</button>
+      <p className="mt-2 text-xs text-slate-400">{t("La navegación principal se abre en Google Maps. La voz web es opcional y no bloquea la salida a la app.")}</p>
+    </> : <>
       <p className="mt-3 text-lg font-semibold" role="status">{current ? instructionText(current.instruction, t) : t("Continúa")}</p>
       <p className="mt-1 text-sm">{Math.round(progress)} / {Math.round(index.total)} {t("m recorridos")}</p>
       <div className="mt-3 flex gap-2"><button className="action-secondary" onClick={() => { setMuted(!muted); window.speechSynthesis?.cancel(); }}>{t(muted ? "Activar voz" : "Silenciar")}</button><button className="action-secondary" onClick={stop}>{t("Terminar crucero")}</button></div>

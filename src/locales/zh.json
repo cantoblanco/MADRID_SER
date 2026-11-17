@@ -107,7 +107,7 @@
   "Sin sitio · saltar": "没位置 · 排除该点",
   "He aparcado": "我已停好",
   "Abrir todos los puntos en Google Maps": "一键多站导航 · Google Maps",
-  "Google Maps recibe todos los puntos en este orden. En navegador móvil admite hasta 3 puntos intermedios; para 5 o más destinos abre la app. Puede pedir continuar en las paradas y recalcula su propia línea.": "全部经过点按当前顺序传递，外部导航以设备当前位置起步。Google Maps 手机网页版最多接收 3 个中途点，5 站以上请用 App。外部 App 可能要求确认继续，并会独立计算线路。",
+  "Google Maps recibe todos los puntos en este orden. En navegador móvil admite hasta 3 puntos intermedios; para 5 o más destinos abre la app. Puede pedir continuar en las paradas y recalcula su propia línea.": "按当前顺序传递全部经过点，起点由外部App获取当前位置。手机网页版最多接收3个中途点，5站以上请使用 Google Maps App。外部App可能要求确认继续，并会独立算路。",
   "Waze solo admite el primer destino; no es un crucero de varias paradas.": "Waze 仅导航第一站，不支持这条完整多站巡航。",
   "Puntos por recorrido": "每次巡航经过点数",
   "El presupuesto es orientativo; no reducimos el recorrido a menos de cinco puntos sin avisarte.": "预算用于提示；不会为了压缩时间，悄悄把路线减到少于 5 个点。",
@@ -153,5 +153,15 @@
   "La salida está lejos de una vía de conducción. Usa tu posición real en la calle o ajusta el punto de salida.": "起点距离可行驶道路较远。请在实际道路上获取当前位置，或调整手动起点。",
   "Sal de la rotonda": "驶出环岛",
   "En la rotonda, toma la salida": "进入环岛，驶向出口编号",
-  "Este navegador no ofrece voz. Usa Google Maps para recibir indicaciones habladas.": "当前浏览器不支持语音，请使用 Google Maps 获取语音指引。"
+  "Este navegador no ofrece voz. Usa Google Maps para recibir indicaciones habladas.": "当前浏览器不支持语音，请使用 Google Maps 获取语音指引。",
+  "v0.3.1 · prueba": "v0.3.1 · 修正版",
+  "Volver a empezar": "重新开始",
+  "Cancelar destino": "取消目的地",
+  "Reiniciar búsqueda aquí": "重置本次找位",
+  "Navegar al destino en una app": "外部App导航到目的地",
+  "La app externa puede navegar sin GPS ni optimización en esta web. Usará tu ubicación y calculará su propia ruta con estos puntos.": "无需在本网页定位或算完路线，也能打开外部App。外部App会使用你的当前位置，并按这些候选点重新计算路线。",
+  "Navegación por voz en una app externa": "语音导航（打开外部App）",
+  "Probar voz dentro de esta web": "尝试网页内语音（可选）",
+  "La navegación principal se abre en Google Maps. La voz web es opcional y no bloquea la salida a la app.": "主要导航交给 Google Maps；网页内语音是可选功能，不会阻止你打开外部App。",
+  "Elige la navegación por voz de la app externa: la ruta web todavía no está verificada.": "网页路线尚未验证，请直接点击上方“语音导航（打开外部App）”。"
 }
