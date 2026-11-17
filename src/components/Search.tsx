@@ -1,123 +1,71 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { combinedSearch, type SearchResult } from "../utils/search";
+import React, { useEffect, useRef, useState } from "react";
+import { searchLocal, searchPhoton, mergeResults, type SearchResult } from "../utils/search";
 
-type Props = {
-  onSelect: (result: SearchResult) => void;
-};
-
-export const SearchBar: React.FC<Props> = ({ onSelect }) => {
+export const SearchBar: React.FC<{ onSelect: (result: SearchResult) => void }> = ({ onSelect }) => {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [open, setOpen] = useState(false);
-  const [activeIdx, setActiveIdx] = useState(-1);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-
-  const doSearch = useCallback((q: string) => {
-    if (!q.trim()) {
-      setResults([]);
-      setOpen(false);
-      return;
-    }
-    combinedSearch(q).then((r) => {
-      setResults(r);
-      setOpen(r.length > 0);
-      setActiveIdx(-1);
-    });
-  }, []);
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    setQuery(val);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => doSearch(val), 250);
-  };
-
-  const handleSelect = (r: SearchResult) => {
-    setQuery(r.label);
-    setOpen(false);
-    onSelect(r);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (!open) return;
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActiveIdx((i) => Math.min(i + 1, results.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActiveIdx((i) => Math.max(i - 1, 0));
-    } else if (e.key === "Enter" && activeIdx >= 0) {
-      e.preventDefault();
-      handleSelect(results[activeIdx]);
-    } else if (e.key === "Escape") {
-      setOpen(false);
-    }
-  };
-
+  const [active, setActive] = useState(-1);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const version = useRef(0), wrapper = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setOpen(false);
+    const revision = ++version.current;
+    const controller = new AbortController();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(async () => {
+      if (!query.trim()) { setLoading(false); setResults([]); return; }
+      setLoading(true); setMessage(""); setActive(-1);
+      let local: SearchResult[] = [];
+      const localTask = searchLocal(query).then((r) => {
+        local = r;
+        if (revision === version.current) setResults(r);
+      }).catch(() => {});
+      deadline = setTimeout(() => controller.abort(), 7000);
+      try {
+        const remote = await searchPhoton(query, controller.signal);
+        await localTask;
+        if (revision === version.current) {
+          const merged = mergeResults(local, remote); setResults(merged);
+          setMessage(merged.length ? "Confirma el portal o el punto antes de planificar." : "Sin coincidencias. Prueba calle y número, otro nombre o coordenadas latitud, longitud.");
+        }
+      } catch {
+        await localTask;
+        if (revision === version.current) setMessage("El buscador de lugares no responde. Mostramos coincidencias SER; también puedes elegir un punto en el mapa.");
+      } finally {
+        clearTimeout(deadline);
+        if (revision === version.current) setLoading(false);
       }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    }, 350);
+    return () => { ++version.current; clearTimeout(timer); clearTimeout(deadline); controller.abort(); };
+  }, [query, attempt]);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (!wrapper.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close); return () => document.removeEventListener("mousedown", close);
   }, []);
-
-  return (
-    <div ref={wrapperRef} className="relative w-full">
-      <div className="flex items-center gap-2 rounded-lg bg-slate-800 px-3 py-1.5 ring-1 ring-slate-700">
-        <svg className="h-4 w-4 shrink-0 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" />
-        </svg>
-        <input
-          className="h-7 flex-1 bg-transparent text-sm text-slate-50 placeholder:text-slate-400 focus:outline-none"
-          placeholder="Buscar calle, dirección o lugar..."
-          value={query}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          onFocus={() => results.length > 0 && setOpen(true)}
-        />
-        {query && (
-          <button
-            type="button"
-            onClick={() => { setQuery(""); setResults([]); setOpen(false); }}
-            className="text-slate-400 hover:text-slate-200"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        )}
-      </div>
-
-      {open && results.length > 0 && (
-        <ul className="absolute left-0 right-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-lg bg-slate-800 py-1 shadow-xl ring-1 ring-slate-700">
-          {results.map((r, i) => (
-            <li
-              key={r.id}
-              className={`flex cursor-pointer items-start gap-2 px-3 py-2 text-sm ${
-                i === activeIdx ? "bg-slate-700" : "hover:bg-slate-700/60"
-              }`}
-              onMouseDown={() => handleSelect(r)}
-              onMouseEnter={() => setActiveIdx(i)}
-            >
-              <span className={`mt-0.5 shrink-0 rounded px-1 py-0.5 text-[10px] font-bold uppercase leading-none ${
-                r.type === "street"
-                  ? "bg-blue-500/20 text-blue-300"
-                  : "bg-amber-500/20 text-amber-300"
-              }`}>
-                {r.type === "street" ? "SER" : "Lugar"}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium text-slate-100">{r.label}</div>
-                <div className="truncate text-xs text-slate-400">{r.sublabel}</div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+  const select = (r: SearchResult) => { ++version.current; setOpen(false); setLoading(false); onSelect(r); };
+  return <div ref={wrapper} className="relative w-full">
+    <div className="flex items-center gap-2 rounded-xl bg-slate-800 px-3 ring-1 ring-slate-600 focus-within:ring-emerald-400">
+      <span aria-hidden="true">⌕</span>
+      <input aria-label="Buscar destino" role="combobox" aria-expanded={open} aria-controls="destination-results" aria-autocomplete="list" aria-activedescendant={active >= 0 ? `destination-${active}` : undefined}
+        className="min-h-[48px] min-w-0 flex-1 bg-transparent text-base text-white placeholder:text-slate-400 focus:outline-none" placeholder="¿Adónde vas? Calle, número o lugar" value={query}
+        onChange={(e) => { ++version.current; setQuery(e.target.value); setResults([]); setLoading(!!e.target.value.trim()); setMessage(""); setOpen(true); }}
+        onFocus={() => { setOpen(true); setAttempt((n) => n + 1); }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpen(false);
+          if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.min(i + 1, results.length - 1)); }
+          if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
+          if (e.key === "Enter" && results.length) { e.preventDefault(); select(results[Math.max(0, active)]); }
+        }} />
+      {query && <button aria-label="Borrar búsqueda" className="min-h-[44px] px-2 text-slate-300" onClick={() => { ++version.current; setQuery(""); setResults([]); setMessage(""); setLoading(false); }}>×</button>}
     </div>
-  );
+    {open && query.trim() && <div className="absolute inset-x-0 top-full z-50 mt-2 max-h-[55dvh] overflow-y-auto rounded-xl border border-slate-600 bg-slate-900 shadow-2xl">
+      <ul id="destination-results" role="listbox">{results.map((r, i) => <li id={`destination-${i}`} role="option" aria-selected={active === i} key={r.id}>
+        <button className={`w-full px-4 py-3 text-left ${active === i ? "bg-slate-700" : "hover:bg-slate-800"}`} onMouseEnter={() => setActive(i)} onClick={() => select(r)}>
+          <div className="font-semibold text-white">{r.label}</div><div className="mt-1 text-xs text-slate-400">{r.sublabel}</div>
+        </button></li>)}</ul>
+      <div role="status" className="px-4 py-3 text-xs text-slate-300">{loading ? "Buscando direcciones y lugares…" : message || "Introduce una calle y, si lo sabes, el número."}</div>
+    </div>}
+  </div>;
 };

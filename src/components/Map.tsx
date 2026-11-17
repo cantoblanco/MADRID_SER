@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { loadData, type LoadedData } from "../utils/dataLoader";
@@ -24,6 +24,7 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
 export type MapViewHandle = {
   flyToSearchResult: (result: SearchResult) => void;
   locate: () => void;
+  cancelPinMode: () => void;
   showWalkingRadius: (center: [number, number], minutes: 5 | 10) => void;
   clearOverlays: () => void;
   enterPinMode: () => void;
@@ -37,13 +38,21 @@ export type MapViewHandle = {
 
 type Props = {
   filters: FilterState;
+  vehiclePosition?: [number, number] | null;
+  destination?: SearchResult | null;
+  onReady?: () => void;
+  onUnavailable?: () => void;
   onSelectSegment: (data: PopupData | null) => void;
   onLocationChange: (pos: [number, number] | null) => void;
   onPinChange: (pos: [number, number] | null) => void;
 };
 
 export const MapView = forwardRef<MapViewHandle, Props>(
-  ({ filters, onSelectSegment, onLocationChange, onPinChange }, ref) => {
+  ({ filters, onSelectSegment, onLocationChange, onPinChange, vehiclePosition, destination, onReady, onUnavailable }, ref) => {
+    const [mapError, setMapError] = useState("");
+    const readyCbRef = useRef(onReady); readyCbRef.current = onReady;
+    const filtersRef = useRef(filters); filtersRef.current = filters;
+    const unavailableRef = useRef(onUnavailable); unavailableRef.current = onUnavailable;
     const containerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<maplibregl.Map | null>(null);
     const dataRef = useRef<LoadedData | null>(null);
@@ -91,7 +100,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
       [],
     );
 
-    const placePin = useCallback((map: maplibregl.Map, lngLat: [number, number]) => {
+    const placePin = useCallback((map: maplibregl.Map, lngLat: [number, number], notify = true) => {
       if (pinMarkerRef.current) {
         pinMarkerRef.current.setLngLat(lngLat);
       } else {
@@ -108,29 +117,32 @@ export const MapView = forwardRef<MapViewHandle, Props>(
           pinCbRef.current(c);
           if (activeRadiusRef.current && dataRef.current) {
             activeRadiusRef.current.center = c;
-            drawWalkingRadius(mapRef.current!, c, activeRadiusRef.current.minutes, dataRef.current.serPoints);
+            drawWalkingRadius(mapRef.current!, c, activeRadiusRef.current.minutes, dataRef.current.serPoints.filter((f) => filtersRef.current[f.properties.zone]));
           }
         });
       }
-      pinCbRef.current(lngLat);
+      if (notify) pinCbRef.current(lngLat);
     }, []);
 
     useEffect(() => {
       if (!containerRef.current || mapRef.current) return;
 
-      const map = new maplibregl.Map({
+      let disposed = false;
+      let map: maplibregl.Map;
+      try { map = new maplibregl.Map({
         container: containerRef.current,
         style: OSM_STYLE,
         center: [-3.7038, 40.4168],
         zoom: 14,
         maxZoom: 19,
-        attributionControl: false,
-      });
+        attributionControl: { compact: true },
+      }); } catch { setMapError("El mapa 3D no está disponible en este navegador. La búsqueda y la lista siguen funcionando; también puedes introducir coordenadas."); unavailableRef.current?.(); return; }
 
       map.addControl(new maplibregl.NavigationControl(), "top-right");
 
       map.on("load", () => {
         loadData().then((data) => {
+          if (disposed) return;
           dataRef.current = data;
 
           map.addSource("ser", { type: "geojson", data: data.serGeoJson });
@@ -215,24 +227,46 @@ export const MapView = forwardRef<MapViewHandle, Props>(
           });
 
           readyRef.current = true;
-          applyFilters(map, filters);
-        });
+          readyCbRef.current?.();
+          applyFilters(map, filtersRef.current);
+        }).catch(() => { if (!disposed) { setMapError("No se pudieron cargar los datos del mapa. Reintenta o utiliza la búsqueda y la lista."); unavailableRef.current?.(); } });
       });
 
       mapRef.current = map;
-      return () => { map.remove(); mapRef.current = null; };
+      return () => { disposed = true; readyRef.current = false; map.remove(); mapRef.current = null; dataRef.current = null; pinMarkerRef.current = null; userMarkerRef.current = null; cruiseMarkersRef.current = []; pinClickHandlerRef.current = null; };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     useEffect(() => {
-      if (mapRef.current && readyRef.current) applyFilters(mapRef.current, filters);
+      if (mapRef.current && readyRef.current) {
+        applyFilters(mapRef.current, filters);
+        if (activeRadiusRef.current && dataRef.current) drawWalkingRadius(mapRef.current, activeRadiusRef.current.center, activeRadiusRef.current.minutes, dataRef.current.serPoints.filter((f) => filters[f.properties.zone]));
+      }
     }, [filters]);
 
+    useEffect(() => {
+      const map = mapRef.current; if (!map || !vehiclePosition) { userMarkerRef.current?.remove(); userMarkerRef.current = null; return; }
+      if (!userMarkerRef.current) userMarkerRef.current = new maplibregl.Marker({ color: "#3b82f6" }).setLngLat(vehiclePosition).addTo(map);
+      else userMarkerRef.current.setLngLat(vehiclePosition);
+    }, [vehiclePosition]);
+    useEffect(() => {
+      if (destination && mapRef.current) placePin(mapRef.current, destination.center, false);
+    }, [destination, placePin]);
+
     useImperativeHandle(ref, () => ({
+      cancelPinMode: () => {
+        const map = mapRef.current; if (!map) return;
+        if (pinClickHandlerRef.current) map.off("click", pinClickHandlerRef.current);
+        pinClickHandlerRef.current = null; pinModeRef.current = false; map.getCanvas().style.cursor = "";
+      },
       flyToSearchResult: (result: SearchResult) => {
         const map = mapRef.current;
         if (!map) return;
+        if (pinClickHandlerRef.current) map.off("click", pinClickHandlerRef.current);
+        pinClickHandlerRef.current = null; pinModeRef.current = false; map.getCanvas().style.cursor = "";
+        placePin(map, result.center, false);
         selectCbRef.current(null);
+        if (!readyRef.current) { map.flyTo({ center: result.center, zoom: 16 }); return; }
         clearWalkLayers(map);
         activeRadiusRef.current = null;
 
@@ -276,7 +310,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
         const map = mapRef.current;
         if (!map || !dataRef.current) return;
         activeRadiusRef.current = { center, minutes };
-        drawWalkingRadius(map, center, minutes, dataRef.current.serPoints);
+        drawWalkingRadius(map, center, minutes, dataRef.current.serPoints.filter((f) => filtersRef.current[f.properties.zone]));
       },
 
       clearOverlays: () => {
@@ -310,7 +344,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
 
           if (activeRadiusRef.current && dataRef.current) {
             activeRadiusRef.current.center = c;
-            drawWalkingRadius(map, c, activeRadiusRef.current.minutes, dataRef.current.serPoints);
+            drawWalkingRadius(map, c, activeRadiusRef.current.minutes, dataRef.current.serPoints.filter((f) => filtersRef.current[f.properties.zone]));
           }
         };
 
@@ -331,7 +365,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
         stops: CruiseStop[],
       ) => {
         const map = mapRef.current;
-        if (!map) return;
+        if (!map || !readyRef.current) return;
 
         removeCruiseLayers(map, cruiseMarkersRef.current);
         cruiseMarkersRef.current = [];
@@ -387,7 +421,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
       },
     }));
 
-    return <div ref={containerRef} className="h-full w-full" />;
+    return <div className="relative h-full w-full"><div ref={containerRef} className="h-full w-full" />{mapError && <div role="status" className="absolute inset-0 flex items-end bg-slate-900 p-4 pt-20"><p className="text-xs leading-relaxed text-amber-200">{mapError}</p></div>}</div>;
   },
 );
 

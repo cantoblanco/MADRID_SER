@@ -18,6 +18,7 @@ export type SerPointProperties = {
   streetDisplay: string;
   zone: "blue" | "green" | "other";
   spaces: number;
+  houseNumber: string;
   totalSpaces: number;
   distrito: string;
   barrio: string;
@@ -45,6 +46,7 @@ export type LoadedData = {
   serPoints: SerPointFeature[];
   meters: MeterFeature[];
   streets: StreetEntry[];
+  addresses: { streetDisplay: string; houseNumber: string; center: [number, number]; distrito: string; barrio: string }[];
   serGeoJson: GeoJSON.FeatureCollection;
   metersGeoJson: GeoJSON.FeatureCollection;
 };
@@ -86,7 +88,11 @@ function parseZone(colorField: string): "blue" | "green" | "other" {
 
 async function fetchCsv(url: string): Promise<any[]> {
   const res = await fetch(url);
-  const text = await res.text();
+  if (!res.ok) throw new Error("No se pudieron cargar los datos SER.");
+  const bytes = await res.arrayBuffer();
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { text = new TextDecoder("windows-1252").decode(bytes); }
   const parsed = Papa.parse(text, {
     header: true,
     delimiter: ";",
@@ -102,7 +108,7 @@ let cached: Promise<LoadedData> | null = null;
 
 export function loadData(): Promise<LoadedData> {
   if (!cached) cached = doLoad();
-  return cached;
+  return cached.catch((error) => { cached = null; throw error; });
 }
 
 async function doLoad(): Promise<LoadedData> {
@@ -112,7 +118,7 @@ async function doLoad(): Promise<LoadedData> {
   ]);
 
   /* --- Pass 1: group rows to compute totalSpaces per street segment --- */
-  type RawPt = { coord: [number, number]; spaces: number };
+  type RawPt = { coord: [number, number]; spaces: number; houseNumber: string };
 
   const groups = new Map<
     string,
@@ -153,7 +159,7 @@ async function doLoad(): Promise<LoadedData> {
       };
       groups.set(key, g);
     }
-    g.pts.push({ coord: [lng, lat], spaces });
+    g.pts.push({ coord: [lng, lat], spaces, houseNumber: String(row.numero_finca ?? "").trim() });
   }
 
   /* --- Pass 2: emit one Point feature per address, with group-level totals --- */
@@ -175,6 +181,7 @@ async function doLoad(): Promise<LoadedData> {
           streetDisplay: g.streetDisplay,
           zone: g.zone,
           spaces: pt.spaces,
+          houseNumber: pt.houseNumber,
           totalSpaces,
           distrito: g.distrito,
           barrio: g.barrio,
@@ -244,5 +251,6 @@ async function doLoad(): Promise<LoadedData> {
     features: meters as any[],
   };
 
-  return { serPoints, meters, streets, serGeoJson, metersGeoJson };
+  const addresses = serPoints.map((f) => ({ streetDisplay: f.properties.streetDisplay, houseNumber: f.properties.houseNumber, center: f.geometry.coordinates as [number, number], distrito: f.properties.distrito, barrio: f.properties.barrio }));
+  return { serPoints, meters, streets, addresses, serGeoJson, metersGeoJson };
 }

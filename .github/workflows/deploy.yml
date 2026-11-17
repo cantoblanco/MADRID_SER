@@ -25,6 +25,11 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Typecheck and regression tests
+        run: |
+          npm run typecheck
+          npm test
+
       - name: Build
         run: npm run build
 

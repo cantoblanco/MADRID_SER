@@ -35,3 +35,12 @@ body {
     right: 8px !important;
   }
 }
+
+@layer components {
+  .action-primary {
+    @apply inline-flex min-h-[44px] items-center justify-center rounded-lg bg-emerald-400 px-3 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-wait disabled:opacity-50;
+  }
+  .action-secondary {
+    @apply inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 transition hover:bg-slate-700 disabled:opacity-50;
+  }
+}
