@@ -1,14 +1,18 @@
 import { loadData, type LoadedData } from "./dataLoader";
 import { haversineMeters } from "./geo";
+import { optimizeOpenPaths } from "./optimizer";
 
 export type CruiseStop = {
   id: string; streetDisplay: string; distrito: string; barrio: string;
   zones: ("blue" | "green" | "other")[]; totalSpaces: number;
   centroid: [number, number]; distanceM: number;
 };
+export type CruiseInstruction = { location: [number, number]; type: string; modifier?: string; exit?: number; name: string; leg: number; meters: number; };
 export type CruiseResult = {
+  instructions?: CruiseInstruction[]; origin?: [number, number]; requestedStops?: number;
+  repetitionRatio?: number; budgetExceeded?: boolean; sufficient?: boolean;
   stops: CruiseStop[]; routeGeoJson: GeoJSON.Feature<GeoJSON.LineString> | null;
-  drivingDistanceKm: number | null; drivingTimeMins: number | null;
+  drivingDurationSeconds?: number; drivingDistanceKm: number | null; drivingTimeMins: number | null;
   optimized: boolean; message?: string;
 };
 export type ParkingFilters = { blue: boolean; green: boolean; other: boolean };
@@ -54,53 +58,60 @@ export function repeatedRoadRatio(coordinates: number[][]): number {
   return total ? repeated / total : 0;
 }
 export async function generateCruiseRoute(destination: [number, number], radiusMinutes: 5 | 10, options: {
-  origin?: [number, number] | null; heading?: number | null; filters: ParkingFilters; skipped?: string[]; budgetMinutes?: number; signal?: AbortSignal;
+  origin?: [number, number] | null; heading?: number | null; filters: ParkingFilters; skipped?: string[]; budgetMinutes?: number; stopCount?: number; signal?: AbortSignal;
 }): Promise<CruiseResult> {
-  const candidates = collectCandidates(await loadData(), destination, radiusMinutes === 5 ? 400 : 800, options.filters, options.skipped).slice(0, 16);
-  const base: CruiseResult = { stops: candidates.slice(0, 3), routeGeoJson: null, drivingDistanceKm: null, drivingTimeMins: null, optimized: false };
+  const count = Math.max(5, Math.min(8, Math.round(options.stopCount || 6)));
+  const available = collectCandidates(await loadData(), destination, radiusMinutes === 5 ? 400 : 800, options.filters, options.skipped);
+  // Keep a geographically diverse pool, preserving real points and zone filters.
+  const candidates = available.filter((s, i, all) => !all.slice(0, i).some((a) => haversineMeters(a.centroid, s.centroid) < 45)).slice(0, 14);
+  const base: CruiseResult = { stops: candidates.slice(0, count), requestedStops: count, sufficient: candidates.length >= count,
+    routeGeoJson: null, drivingDistanceKm: null, drivingTimeMins: null, optimized: false };
   if (!candidates.length) return { ...base, message: "No quedan candidatos con estos filtros. Amplía a 800 m o cambia de zona; puedes buscar un parking de pago." };
-  if (!options.origin) return { ...base, message: "Vista previa cerca del destino. Para calcular la conducción, usa tu ubicación o un punto de salida manual." };
+  if (!options.origin) return { ...base, message: candidates.length >= count ? "Vista previa de crucero. Activa tu ubicación para ordenar todos los puntos desde tu posición actual." : "No hay suficientes puntos en este radio. Amplía a 800 m o cambia los filtros; no añadimos puntos ficticios." };
   try {
-    const coords = [options.origin, ...candidates.map((c) => c.centroid)];
-    const coordText = coords.map((c) => c.join(",")).join(";");
-    const matrix = await osrm(`table/v1/driving/${coordText}?annotations=duration`, options.signal);
-    const order: number[] = [];
-    let current = 0, elapsed = 0;
-    const budget = (options.budgetMinutes ?? 8) * 60;
-    for (let i = 0; i < 3; i++) {
-      const ranked = candidates.map((candidate, idx) => {
-        const time: number | null = matrix.durations[current]?.[idx + 1] ?? null;
-        const snap = matrix.destinations?.[idx + 1];
-        const distance = snap?.location ? haversineMeters(candidate.centroid, snap.location) : Infinity;
-        return { idx, time, score: (time ?? Infinity) + candidate.distanceM * 0.12 - Math.min(candidate.totalSpaces, 20) * 0.6, distance };
-      }).filter((r) => r.time !== null && Number.isFinite(r.time) && r.distance <= 45 && !order.includes(r.idx) &&
-        !order.some((j) => haversineMeters(candidates[j].centroid, candidates[r.idx].centroid) < 75))
-        .sort((a, b) => a.score - b.score);
-      const next = ranked.find((r) => elapsed + r.time! + i * 40 <= budget);
-      if (!next) break;
-      elapsed += next.time!; order.push(next.idx); current = next.idx + 1;
+    const coords = [options.origin, ...candidates.map((s) => s.centroid)];
+    const bearing = options.heading != null && Number.isFinite(options.heading) ? `&bearings=${Math.round(options.heading)},65${";".repeat(candidates.length)}` : "";
+    const matrix = await osrm(`table/v1/driving/${coords.map((c) => c.join(",")).join(";")}?annotations=duration${bearing}`, options.signal);
+    const source = matrix.sources?.[0]?.location;
+    if (source && haversineMeters(source, options.origin) > 100) return { ...base, sufficient: false, message: "La salida está lejos de una vía de conducción. Usa tu posición real en la calle o ajusta el punto de salida." };
+    const valid = candidates.map((s, i) => ({ s, i })).filter(({ s, i }) => matrix.destinations?.[i + 1]?.location && haversineMeters(s.centroid, matrix.destinations[i + 1].location) <= 45 && matrix.durations[0]?.[i + 1] != null);
+    const pool = valid.map((v) => v.s), indices = [0, ...valid.map((v) => v.i + 1)];
+    const times = indices.map((i) => indices.map((j) => matrix.durations[i]?.[j] ?? null));
+    if (pool.length < 5) return { ...base, stops: pool, sufficient: false, message: "Menos de cinco puntos verificables. Amplía el radio o cambia los filtros antes de iniciar el crucero." };
+    const target = Math.min(count, pool.length);
+    const rewards = pool.map((s) => Math.min(s.totalSpaces, 20) * 0.8);
+    const endpointCosts = pool.map((s) => s.distanceM * 0.18);
+    const budget = (options.budgetMinutes ?? 12) * 60;
+    let paths = optimizeOpenPaths(times, rewards, endpointCosts, target, budget, 8);
+    let budgetExceeded = false;
+    if (!paths.length) { paths = optimizeOpenPaths(times, rewards, endpointCosts, target, Infinity, 8); budgetExceeded = true; }
+    if (!paths.length) return { ...base, sufficient: false, message: "No existe un recorrido conectado con cinco puntos. Cambia la salida o amplía el radio." };
+    const alternatives: { route: any; stops: CruiseStop[]; repetition: number; score: number }[] = [];
+    // Four real-road validations maximum; choose complete sequences rather than dropping below five.
+    const seen = new Set<string>(); let attempts = 0;
+    for (const path of paths) {
+      if (attempts >= 4) break;
+      const stops = path.order.map((i) => pool[i]), key = path.order.join(","); if (seen.has(key)) continue; seen.add(key); attempts++;
+      const routeCoords = [options.origin, ...stops.map((s) => s.centroid)];
+      const b = options.heading != null && Number.isFinite(options.heading) ? `&bearings=${Math.round(options.heading)},65${";".repeat(stops.length)}` : "";
+      try {
+        const result = await osrm(`route/v1/driving/${routeCoords.map((c) => c.join(",")).join(";")}?overview=full&geometries=geojson&steps=true&continue_straight=true&radiuses=${routeCoords.map((_, i) => i ? "45" : "100").join(";")}${b}`, options.signal);
+        const route = result.routes?.[0];
+        if (!route?.geometry || result.waypoints?.some((wp: any, i: number) => i > 0 && haversineMeters(wp.location, stops[i - 1].centroid) > 45)) continue;
+        const repetition = repeatedRoadRatio(route.geometry.coordinates);
+        const over = Math.max(0, route.duration + (stops.length - 1) * 25 - budget);
+        alternatives.push({ route, stops, repetition, score: route.duration + repetition * 900 + over * 3 + endpointCosts[path.order.at(-1)!] - path.order.reduce((sum, i) => sum + rewards[i], 0) });
+      } catch (e) { if (options.signal?.aborted) throw e; }
     }
-    if (!order.length) return { ...base, message: "Ningún punto verificable está dentro del presupuesto de conducción. Acércate a la zona, amplía el presupuesto o elige otro destino." };
-    let stops = order.map((i) => candidates[i]);
-    let routeCoords = [options.origin, ...stops.map((s) => s.centroid)];
-    const getRoute = async () => {
-      routeCoords = [options.origin!, ...stops.map((s) => s.centroid)];
-      const bearing = options.heading != null && Number.isFinite(options.heading) ? `&bearings=${Math.round(options.heading)},65${";".repeat(stops.length)}` : "";
-      const path = `route/v1/driving/${routeCoords.map((c) => c.join(",")).join(";")}?overview=full&geometries=geojson&continue_straight=true&radiuses=${routeCoords.map((_, i) => i ? "45" : "100").join(";")}${bearing}`;
-      const response = await osrm(path, options.signal), route = response.routes?.[0];
-      if (!route || !route.geometry) throw new Error("route unavailable");
-      if (response.waypoints?.some((wp: any, i: number) => i > 0 && haversineMeters(wp.location, stops[i - 1].centroid) > 45)) throw new Error("snap too far");
-      return route;
-    };
-    let route = await getRoute();
-    // Prefer fewer useful stops over a longer circuit that substantially retraces roads.
-    while (stops.length > 1 && (repeatedRoadRatio(route.geometry.coordinates) > 0.18 || route.duration + (stops.length - 1) * 40 > budget)) {
-      stops = stops.slice(0, -1); route = await getRoute();
-    }
-    if (route.duration > budget) return { ...base, message: "La conducción supera tu presupuesto. Acércate a la zona o indica otro punto de salida." };
-    return { stops, routeGeoJson: { type: "Feature", properties: {}, geometry: route.geometry }, drivingDistanceKm: Math.round(route.distance / 100) / 10,
-      drivingTimeMins: Math.max(1, Math.round(route.duration / 60)), optimized: true,
-      message: "Recorrido corto orientativo, sin tráfico en tiempo real. Revisa señales y acceso; el navegador externo recalcula su propia ruta." };
+    alternatives.sort((a, b) => a.score - b.score);
+    const best = alternatives[0]; if (!best) throw new Error("route unavailable");
+    const { route, stops, repetition } = best;
+    budgetExceeded ||= route.duration + (stops.length - 1) * 25 > budget;
+    const instructions: CruiseInstruction[] = (route.legs || []).flatMap((leg: any, legIndex: number) => (leg.steps || []).map((step: any) => ({ location: step.maneuver.location, type: step.maneuver.type, modifier: step.maneuver.modifier, exit: step.maneuver.exit, name: step.name || "", leg: legIndex, meters: step.distance })));
+    return { ...base, stops, sufficient: stops.length >= count, requestedStops: count, origin: options.origin, instructions, repetitionRatio: repetition, budgetExceeded,
+      routeGeoJson: { type: "Feature", properties: {}, geometry: route.geometry }, drivingDistanceKm: Math.round(route.distance / 100) / 10,
+      drivingDurationSeconds: route.duration, drivingTimeMins: Math.max(1, Math.round(route.duration / 60)), optimized: true,
+      message: budgetExceeded ? "El recorrido completo supera tu presupuesto. Conservamos los cinco o más puntos: amplía el tiempo antes de iniciar." : "Crucero continuo de cinco o más puntos, ordenado por coste real de conducción y repetición de vías. Sin tráfico ni plazas libres en tiempo real." };
   } catch (e) {
     if (options.signal?.aborted) throw e;
     return { ...base, message: "No se pudo verificar una ruta de conducción. Estos son candidatos cercanos, no una ruta calculada. Puedes navegar a uno o volver a intentarlo." };
@@ -108,7 +119,8 @@ export async function generateCruiseRoute(destination: [number, number], radiusM
 }
 export function buildGoogleMapsUrl(stops: CruiseStop[], origin?: [number, number] | null): string {
   if (!stops.length) return "https://www.google.com/maps";
-  const p = new URLSearchParams({ api: "1", destination: `${stops[0].centroid[1]},${stops[0].centroid[0]}`, travelmode: "driving", dir_action: "navigate" });
+  const p = new URLSearchParams({ api: "1", destination: `${stops[stops.length - 1].centroid[1].toFixed(6)},${stops[stops.length - 1].centroid[0].toFixed(6)}`, travelmode: "driving", dir_action: "navigate" });
+  if (stops.length > 1) p.set("waypoints", stops.slice(0, -1).map((s) => `${s.centroid[1].toFixed(6)},${s.centroid[0].toFixed(6)}`).join("|"));
   if (origin) p.set("origin", `${origin[1]},${origin[0]}`);
   return `https://www.google.com/maps/dir/?${p}`;
 }

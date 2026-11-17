@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n";
 import React from "react";
 
 export type FilterState = {
@@ -20,13 +21,14 @@ const ITEMS: { key: keyof FilterState; label: string; color: string }[] = [
 ];
 
 export const FiltersPanel: React.FC<Props> = ({ filters, onChange }) => {
+    const { t } = useLanguage();
   const toggle = (key: keyof FilterState) => {
     onChange({ ...filters, [key]: !filters[key] });
   };
 
   return (
     <div className="flex flex-col gap-3 text-xs text-slate-100">
-      <h2 className="text-sm font-semibold">Filtros</h2>
+      <h2 className="text-sm font-semibold">{t("Filtros")}</h2>
       <div className="space-y-2">
         {ITEMS.map(({ key, label, color }) => (
           <label key={key} className="flex cursor-pointer items-center gap-2.5">
@@ -38,7 +40,7 @@ export const FiltersPanel: React.FC<Props> = ({ filters, onChange }) => {
               onChange={() => toggle(key)}
             />
             <span className={filters[key] ? "text-slate-100" : "text-slate-500 line-through"}>
-              {label}
+              {t(label)}
             </span>
           </label>
         ))}

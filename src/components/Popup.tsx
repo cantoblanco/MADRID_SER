@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n";
 import React from "react";
 
 export type PopupData = {
@@ -21,6 +22,7 @@ const ZONE_LABELS: Record<string, { label: string; cls: string }> = {
 };
 
 export const SegmentPopup: React.FC<Props> = ({ data, onClose }) => {
+    const { t } = useLanguage();
   const z = ZONE_LABELS[data.zone] || { label: data.zone, cls: "text-slate-300" };
 
   return (
@@ -35,12 +37,12 @@ export const SegmentPopup: React.FC<Props> = ({ data, onClose }) => {
       </div>
 
       <div className="space-y-1.5">
-        <Row label="Tipo de zona" value={<span className={z.cls}>{z.label}</span>} />
-        <Row label="Plazas" value={String(data.spaces)} />
-        <Row label="Distrito" value={data.distrito} />
-        <Row label="Barrio" value={data.barrio} />
+        <Row label={t("Tipo de zona")} value={<span className={z.cls}>{t(z.label)}</span>} />
+        <Row label={t("Plazas")} value={String(data.spaces)} />
+        <Row label={t("Distrito")} value={data.distrito} />
+        <Row label={t("Barrio")} value={data.barrio} />
         <Row
-          label="Parquímetro más cercano"
+          label={t("Parquímetro más cercano")}
           value={data.nearestMeter != null ? `${data.nearestMeter} m` : "—"}
         />
       </div>

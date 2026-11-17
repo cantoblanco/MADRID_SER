@@ -19,12 +19,12 @@ describe("Parking selection and navigation", () => {
   it("does not label planning-only previews as a driving route", async () => {
     const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
     const result = await generateCruiseRoute(center, 5, { filters });
-    expect(result.optimized).toBe(false); expect(result.drivingTimeMins).toBeNull(); expect(result.stops.length).toBeLessThanOrEqual(3); expect(fetcher).not.toHaveBeenCalled();
+    expect(result.optimized).toBe(false); expect(result.drivingTimeMins).toBeNull(); expect(result.stops.length).toBeLessThanOrEqual(6); expect(fetcher).not.toHaveBeenCalled();
   });
-  it("exports a single destination and explicit actual origin", () => {
+  it("exports every destination in order with explicit actual origin", () => {
     const c = collectCandidates(fixtures.data, center, 400, filters);
     const u = new URL(buildGoogleMapsUrl(c, [-3.71, 40.42]));
-    expect(u.searchParams.get("api")).toBe("1"); expect(u.searchParams.get("destination")).toBe("40.4168,-3.7038"); expect(u.searchParams.get("origin")).toBe("40.42,-3.71"); expect(u.searchParams.has("waypoints")).toBe(false);
+    expect(u.searchParams.get("api")).toBe("1"); expect(u.searchParams.get("destination")).toBe("40.417800,-3.702000"); expect(u.searchParams.get("origin")).toBe("40.42,-3.71"); expect(u.searchParams.get("waypoints")).toBe("40.416800,-3.703800");
     expect(buildWazeUrl(c)).toContain("40.4168,-3.7038");
   });
   it("keeps unknown driving time on service failure rather than claiming zero", async () => {
@@ -39,7 +39,7 @@ describe("Parking selection and navigation", () => {
       return { ok: true, json: async () => ({ code: "Ok", routes: [{ duration: 75, distance: 700, geometry: { type: "LineString", coordinates: [[-3.71, 40.42], center, [-3.702, 40.4178]] } }], waypoints: [{ location: [-3.71, 40.42] }, { location: center }, { location: [-3.702, 40.4178] }] }) };
     }));
     const r = await generateCruiseRoute(center, 5, { filters, origin: [-3.71, 40.42] });
-    expect(r.optimized).toBe(true); expect(calls[0]).toContain("-3.71,40.42;"); expect(calls.some((c) => c.includes("/trip/"))).toBe(false);
+    expect(r.optimized).toBe(false); expect(r.stops.length).toBeLessThan(5); expect(calls[0]).toContain("-3.71,40.42;"); expect(calls.some((c) => c.includes("/trip/"))).toBe(false);
   });
   it("detects retraced road edges in either direction", () => { expect(repeatedRoadRatio([[0, 0], [0.001, 0], [0, 0]])).toBeCloseTo(0.5); });
   it("does not claim a route for points snapped too far from parking", async () => {

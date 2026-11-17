@@ -11,7 +11,7 @@ import App from "../src/App";
 const d = { id: "dest", label: "Calle de Alcalá, 79", sublabel: "Madrid · portal aproximado", center: [-3.7038, 40.4168], type: "place", precision: "address" };
 const stop = { id: "stop1", streetDisplay: "Calle Goya, 23", centro: f.coordinate, centroid: f.coordinate, distanceM: 120, zones: ["blue"], totalSpaces: 8 };
 beforeEach(() => {
-  localStorage.clear(); vi.clearAllMocks();
+  localStorage.clear(); localStorage.setItem("ser-language", JSON.stringify("es")); vi.clearAllMocks();
   f.search.mockResolvedValue([d]);
   f.planner.mockImplementation(async (_d, _r, options) => ({ stops: options.skipped.includes("stop1") ? [] : [stop], optimized: false, routeGeoJson: null, drivingDistanceKm: null, drivingTimeMins: null, message: "Vista previa" }));
   Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition: vi.fn((_success, failure) => failure({ code: 1 })) } });
@@ -30,6 +30,15 @@ describe("User journeys with a failed WebGL map", () => {
     render(<App />); await choose();
     const link = screen.getByRole("link", { name: /Plan B/ }) as HTMLAnchorElement;
     expect(new URL(link.href).searchParams.get("query")).toContain("40.4168, -3.7038");
+  });
+  it("keeps destination and functional manual-start values when switching to Chinese", async () => {
+    render(<App/>); await choose(); fireEvent.click(screen.getByRole("button",{name:"切换语言 / Cambiar idioma"}));
+    expect(screen.getByText(d.label)).toBeTruthy(); fireEvent.click(screen.getByText("巡航偏好与手动起点"));
+    fireEvent.change(screen.getByRole("textbox",{name:"起点坐标"}),{target:{value:"40.424, -3.690"}});
+    fireEvent.click(screen.getByRole("button",{name:"使用手动起点"}));
+    await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[2].origin).toEqual([-3.69,40.424]));
+    fireEvent.change(screen.getByRole("combobox",{name:"每次巡航经过点数"}),{target:{value:"5"}});
+    await waitFor(()=>expect(f.planner.mock.calls.at(-1)?.[2].stopCount).toBe(5));
   });
   it("explains GPS denial without losing the chosen destination", async () => {
     render(<App />); await choose(); fireEvent.click(screen.getByRole("button", { name: "Buscar desde mi ubicación" }));

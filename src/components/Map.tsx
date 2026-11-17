@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n";
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -49,6 +50,7 @@ type Props = {
 
 export const MapView = forwardRef<MapViewHandle, Props>(
   ({ filters, onSelectSegment, onLocationChange, onPinChange, vehiclePosition, destination, onReady, onUnavailable }, ref) => {
+    const { t } = useLanguage();
     const [mapError, setMapError] = useState("");
     const readyCbRef = useRef(onReady); readyCbRef.current = onReady;
     const filtersRef = useRef(filters); filtersRef.current = filters;
@@ -136,7 +138,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
         zoom: 14,
         maxZoom: 19,
         attributionControl: { compact: true },
-      }); } catch { setMapError("El mapa 3D no está disponible en este navegador. La búsqueda y la lista siguen funcionando; también puedes introducir coordenadas."); unavailableRef.current?.(); return; }
+      }); } catch { setMapError(t("El mapa 3D no está disponible en este navegador. La búsqueda y la lista siguen funcionando; también puedes introducir coordenadas.")); unavailableRef.current?.(); return; }
 
       map.addControl(new maplibregl.NavigationControl(), "top-right");
 
@@ -229,7 +231,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
           readyRef.current = true;
           readyCbRef.current?.();
           applyFilters(map, filtersRef.current);
-        }).catch(() => { if (!disposed) { setMapError("No se pudieron cargar los datos del mapa. Reintenta o utiliza la búsqueda y la lista."); unavailableRef.current?.(); } });
+        }).catch(() => { if (!disposed) { setMapError(t("No se pudieron cargar los datos del mapa. Reintenta o utiliza la búsqueda y la lista.")); unavailableRef.current?.(); } });
       });
 
       mapRef.current = map;
@@ -421,7 +423,7 @@ export const MapView = forwardRef<MapViewHandle, Props>(
       },
     }));
 
-    return <div className="relative h-full w-full"><div ref={containerRef} className="h-full w-full" />{mapError && <div role="status" className="absolute inset-0 flex items-center bg-slate-900 p-3"><p className="text-xs leading-relaxed text-amber-200">{mapError}</p></div>}</div>;
+    return <div className="relative h-full w-full"><div ref={containerRef} className="h-full w-full" />{mapError && <div role="status" className="absolute inset-0 flex items-center bg-slate-900 p-3"><p className="text-xs leading-relaxed text-amber-200">{t(mapError)}</p></div>}</div>;
   },
 );
 
